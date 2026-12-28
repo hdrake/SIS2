@@ -103,6 +103,8 @@ type SIS_slow_CS
   logical :: keep_seaice_melt_separate !< If true, pass the net melt or formation of sea ice and
                             !! snow to the ocean in its own field rather than folding it into the
                             !! liquid precipitation.  See KEEP_SEAICE_MELT_SEPARATE.
+  logical :: pass_seaice_sfc_water !< If true, pass the net water flux from the atmosphere into the
+                            !! sea ice and snow to the ocean model.  See PASS_SEAICE_SFC_WATER_FLUX.
   logical :: do_icebergs    !< If true, use the Lagrangian iceberg code, which
                             !! modifies the calving field among other things.
   logical :: pass_iceberg_area_to_ocean !< If true, iceberg area is passed through coupler

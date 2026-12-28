@@ -104,6 +104,9 @@ type ice_data_type !  ice_public_type
                           !! formation (negative) of sea ice and snow [kg m-2 s-1].  Associated only
                           !! when KEEP_SEAICE_MELT_SEPARATE is true; otherwise this flux is part of
                           !! lprec and the ocean cannot distinguish it from rainfall.
+    seaice_sfc_water => NULL(), & !< The net mass flux of water from the atmosphere into the sea ice
+                          !! and snow, per unit area of the cell [kg m-2 s-1].  Associated only
+                          !! when PASS_SEAICE_SFC_WATER_FLUX is true.
     p_surf => NULL(), &   !< The pressure at the ocean surface [Pa].  This may
                           !! or may not include atmospheric pressure.
     runoff => NULL(), &   !< Liquid runoff into the ocean [kg m-2].
@@ -241,6 +244,9 @@ subroutine ice_type_slow_reg_restarts(domain, CatIce, param_file, Ice, &
   if (Ice%sCS%keep_seaice_melt_separate) then
     call safe_alloc_ptr(Ice%seaice_melt, isc, iec, jsc, jec)
   endif
+  if (Ice%sCS%pass_seaice_sfc_water) then
+    call safe_alloc_ptr(Ice%seaice_sfc_water, isc, iec, jsc, jec)
+  endif
 
   if (Ice%sCS%pass_iceberg_area_to_ocean) then
     call safe_alloc_ptr(Ice%ustar_berg, isc, iec, jsc, jec)
@@ -373,6 +379,7 @@ subroutine dealloc_Ice_arrays(Ice)
   if (associated(Ice%lprec)) deallocate(Ice%lprec)
   if (associated(Ice%fprec)) deallocate(Ice%fprec)
   if (associated(Ice%seaice_melt)) deallocate(Ice%seaice_melt)
+  if (associated(Ice%seaice_sfc_water)) deallocate(Ice%seaice_sfc_water)
   if (associated(Ice%p_surf)) deallocate(Ice%p_surf)
   if (associated(Ice%runoff)) deallocate(Ice%runoff)
   if (associated(Ice%runoff_carbon)) deallocate(Ice%runoff_carbon)
@@ -457,6 +464,8 @@ subroutine Ice_public_type_chksum(mesg, Ice, check_fast, check_slow, check_rough
     call chksum(Ice%lprec, trim(mesg)//" Ice%lprec")
     call chksum(Ice%fprec, trim(mesg)//" Ice%fprec")
     if (associated(Ice%seaice_melt)) call chksum(Ice%seaice_melt, trim(mesg)//" Ice%seaice_melt")
+    if (associated(Ice%seaice_sfc_water)) &
+      call chksum(Ice%seaice_sfc_water, trim(mesg)//" Ice%seaice_sfc_water")
     call chksum(Ice%p_surf, trim(mesg)//" Ice%p_surf")
     call chksum(Ice%calving, trim(mesg)//" Ice%calving")
     if (associated(Ice%adot)) call chksum(Ice%adot, trim(mesg)//" Ice%adot")

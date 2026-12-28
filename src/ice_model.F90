@@ -679,6 +679,8 @@ subroutine set_ocean_top_fluxes(Ice, IST, IOF, FIA, OSS, G, US, IG, sCS)
     Ice%lprec(i2,j2) = US%RZ_T_to_kg_m2s*IOF%lprec_ocn_top(i,j)
     if (associated(Ice%seaice_melt)) &
       Ice%seaice_melt(i2,j2) = US%RZ_T_to_kg_m2s*IOF%seaice_melt_ocn(i,j)
+    if (associated(Ice%seaice_sfc_water)) &
+      Ice%seaice_sfc_water(i2,j2) = US%RZ_T_to_kg_m2s*IOF%seaice_sfc_water(i,j)
     Ice%runoff(i2,j2)  = US%RZ_T_to_kg_m2s*FIA%runoff(i,j)
     Ice%calving(i2,j2) = US%RZ_T_to_kg_m2s*FIA%calving(i,j)
     Ice%runoff_hflx(i2,j2)  = US%QRZ_T_to_W_m2*FIA%runoff_hflx(i,j)
@@ -1789,6 +1791,7 @@ subroutine ice_model_init(Ice, Time_Init, Time, Time_step_fast, Time_step_slow, 
   logical :: do_icebergs, pass_iceberg_area_to_ocean
   logical :: pass_stress_mag
   logical :: keep_seaice_melt_separate
+  logical :: pass_seaice_sfc_water
   logical :: do_ridging
   logical :: specified_ice    ! If true, the ice is specified and there is no dynamics.
   logical :: Cgrid_dyn
@@ -2013,6 +2016,9 @@ subroutine ice_model_init(Ice, Time_Init, Time, Time_step_fast, Time_step_slow, 
   ! ice-ocean flux field is allocated exactly when the slow thermodynamics will fill it.
   call get_param(param_file, mdl, "KEEP_SEAICE_MELT_SEPARATE", keep_seaice_melt_separate, &
                  default=.false., do_not_log=.true.)
+  ! Likewise read here and in SIS_slow_thermo_init, which owns the parameter.
+  call get_param(param_file, mdl, "PASS_SEAICE_SFC_WATER_FLUX", pass_seaice_sfc_water, &
+                 default=.false., do_not_log=.true.)
   call get_param(param_file, mdl, "DO_ICEBERGS", do_icebergs, &
                  "If true, call the iceberg module.", default=.false.)
   if (do_icebergs) then
@@ -2131,6 +2137,7 @@ subroutine ice_model_init(Ice, Time_Init, Time, Time_step_fast, Time_step_slow, 
     Ice%sCS%pass_iceberg_area_to_ocean = pass_iceberg_area_to_ocean
     Ice%sCS%pass_stress_mag = pass_stress_mag
     Ice%sCS%keep_seaice_melt_separate = keep_seaice_melt_separate
+    Ice%sCS%pass_seaice_sfc_water = pass_seaice_sfc_water
     Ice%sCS%slab_ice = slab_ice
     Ice%sCS%specified_ice = specified_ice
     Ice%sCS%Cgrid_dyn = Cgrid_dyn
@@ -2212,7 +2219,8 @@ subroutine ice_model_init(Ice, Time_Init, Time, Time_step_fast, Time_step_slow, 
     call alloc_ice_ocean_flux(Ice%sCS%IOF, sHI, do_stress_mag=Ice%sCS%pass_stress_mag, &
                               do_iceberg_fields=Ice%sCS%do_icebergs, do_transmute=transmute_ice, &
                               do_brine_plume=Ice%sCS%do_brine_plume, &
-                              do_seaice_melt=keep_seaice_melt_separate)
+                              do_seaice_melt=keep_seaice_melt_separate, &
+                              do_seaice_sfc_water=pass_seaice_sfc_water)
     Ice%sCS%IOF%slp2ocean = slp2ocean
     Ice%sCS%IOF%flux_uv_stagger = Ice%flux_uv_stagger
     call alloc_fast_ice_avg(Ice%sCS%FIA, sHI, sIG, interp_fluxes, gas_fluxes, allow_carbon_flux_exchange, ice_sheet_enabled=do_IS)

@@ -107,6 +107,9 @@ type slow_thermo_CS ; private
                             !! diagnose the ice-ocean mass exchange (as fsitherm) and offset it
                             !! exactly, instead of reconstructing it from the brine salt flux.
                             !! The default is false, which reproduces the historical behaviour.
+  logical :: pass_seaice_sfc_water !< If true, pass the net water flux from the atmosphere into the
+                            !! sea ice and snow to the ocean model in its own field, so that the
+                            !! ocean can include it in its net fresh-water adjustment.
 
   logical :: nudge_sea_ice  !< If true, nudge sea ice concentrations towards observations.
   real    :: nudge_sea_ice_rate !< The rate of cooling of ice-free water that should be ice
@@ -147,6 +150,7 @@ type slow_thermo_CS ; private
 
   !>@{ Diagnostic IDs
   integer :: id_qflim=-1, id_qfres=-1, id_fwnudge=-1, id_net_melt=-1, id_CMOR_melt=-1
+  integer :: id_sfc_water=-1
   integer :: id_lsrc=-1, id_lsnk=-1, id_bsnk=-1, id_sn2ic=-1
   integer :: id_lsrc_i=-1, id_lsnk_i=-1, id_bsnk_i=-1
   integer :: id_lsrc_s=-1, id_lsnk_s=-1, id_bsnk_s=-1
@@ -929,6 +933,7 @@ subroutine SIS2_thermodynamics(IST, dt_slow, CS, OSS, FIA, IOF, G, US, IG)
     do b=1,nb ; IOF%flux_sw_ocn(i,j,b) = part_ocn * FIA%flux_sw_top(i,j,0,b) ; enddo
     IOF%lprec_ocn_top(i,j) = part_ocn * FIA%lprec_top(i,j,0)
     IOF%fprec_ocn_top(i,j) = part_ocn * FIA%fprec_top(i,j,0)
+    if (allocated(IOF%seaice_sfc_water)) IOF%seaice_sfc_water(i,j) = 0.0
   enddo ; enddo
 
 ! mw/new precip will eventually be intercepted by pond eliminating need for next 3 lines
@@ -942,6 +947,9 @@ subroutine SIS2_thermodynamics(IST, dt_slow, CS, OSS, FIA, IOF, G, US, IG)
     !$OMP do
     do j=jsc,jec ; do i=isc,iec ; if (IST%snow_to_ocn(i,j) > 0.0) then
       IOF%fprec_ocn_top(i,j) = IOF%fprec_ocn_top(i,j) + IST%snow_to_ocn(i,j) * Idt_slow
+      ! This snow reaches the ocean as frozen precipitation, so it is not kept by the ice.
+      if (allocated(IOF%seaice_sfc_water)) &
+        IOF%seaice_sfc_water(i,j) = IOF%seaice_sfc_water(i,j) - IST%snow_to_ocn(i,j) * Idt_slow
       IOF%Enth_Mass_out_ocn(i,j) = IOF%Enth_Mass_out_ocn(i,j) - &
               IST%snow_to_ocn(i,j) * IST%enth_snow_to_ocn(i,j)
       ! h2o_change(i,j) = h2o_change(i,j) - IST%snow_to_ocn(i,j)
@@ -1100,6 +1108,13 @@ subroutine SIS2_thermodynamics(IST, dt_slow, CS, OSS, FIA, IOF, G, US, IG)
                                      (sw_tot * FIA%sw_abs_ocn(i,j,k))
       net_melt(i,j) = net_melt(i,j) + IST%part_size(i,j,k) * &
               ((h2o_ice_to_ocn-h2o_ocn_to_ice)*Idt_slow)
+      ! The water that this category of ice and snow takes from the atmosphere is the frozen
+      ! precipitation less the sublimation, which is the evaporation less the part of it that
+      ! was left over once the ice was gone and so was taken from the ocean.  Liquid
+      ! precipitation passes straight through to the ocean.
+      if (allocated(IOF%seaice_sfc_water)) &
+        IOF%seaice_sfc_water(i,j) = IOF%seaice_sfc_water(i,j) + IST%part_size(i,j,k) * &
+              (FIA%fprec_top(i,j,k) - (FIA%evap_top(i,j,k) - evap_from_ocn*Idt_slow))
       bsnk(i,j) = bsnk(i,j) - IST%part_size(i,j,k)*bablt*Idt_slow ! bot. melt. ice and snow ablation
       bsnk_i(i,j) = bsnk_i(i,j) - IST%part_size(i,j,k)*bablt_i*Idt_slow ! bot. melt. ice ablation
       bsnk_s(i,j) = bsnk_s(i,j) - IST%part_size(i,j,k)*bablt_s*Idt_slow ! bot. melt. snow ablation
@@ -1531,6 +1546,7 @@ subroutine SIS2_thermodynamics(IST, dt_slow, CS, OSS, FIA, IOF, G, US, IG)
   if (CS%id_qfres>0) call post_data(CS%id_qfres, qflx_res_ice, CS%diag)
   if (CS%id_net_melt>0) call post_data(CS%id_net_melt, net_melt, CS%diag)
   if (CS%id_CMOR_melt>0) call post_data(CS%id_CMOR_melt, net_melt, CS%diag)
+  if (CS%id_sfc_water>0) call post_data(CS%id_sfc_water, IOF%seaice_sfc_water, CS%diag)
   if (FIA%id_evap_i>0) call post_data(FIA%id_evap_i, simass_evap, CS%diag)
   if (FIA%id_evap_s>0) call post_data(FIA%id_evap_s, sisnmass_evap, CS%diag)
 
@@ -1637,6 +1653,13 @@ subroutine SIS_slow_thermo_init(Time, G, US, IG, param_file, diag, CS, tracer_fl
                  "reconstruction that is wrong when the ice salinity varies or the ice is fresh, "//&
                  "and that is blind to snow entirely.  Setting this true requires "//&
                  "USE_SEAICE_MELT_IN_NET_FW in the ocean, and vice versa.", default=.false.)
+  call get_param(param_file, mdl, "PASS_SEAICE_SFC_WATER_FLUX", CS%pass_seaice_sfc_water, &
+                 "If true, pass to the ocean model, as its own field, the net water flux from "//&
+                 "the atmosphere into the sea ice and snow: the frozen precipitation onto the "//&
+                 "ice less the sublimation from it, less the snow that the ice passes on to the "//&
+                 "ocean as frozen precipitation.  This is a source of water for the ocean and "//&
+                 "sea ice together that the ocean does not otherwise see until the snow melts.  "//&
+                 "No flux that the ocean receives is changed.", default=.false.)
 
   call get_param(param_file, mdl, "SIS2_FILLING_FRAZIL", CS%filling_frazil, &
                "If true, apply frazil to fill as many categories as "//&
@@ -1826,6 +1849,10 @@ subroutine SIS_slow_thermo_init(Time, G, US, IG, param_file, diag, CS, tracer_fl
                units='kg m-2 s-1', conversion=US%RZ_T_to_kg_m2s)
   CS%id_CMOR_melt = register_diag_field('ice_model','fsitherm' ,diag%axesT1, Time, &
                'water_flux_into_sea_water_due_to_sea_ice_thermodynamics', &
+               units='kg m-2 s-1', conversion=US%RZ_T_to_kg_m2s)
+  if (CS%pass_seaice_sfc_water) &
+    CS%id_sfc_water = register_diag_field('ice_model', 'seaice_sfc_water', diag%axesT1, Time, &
+               'net mass flux of water from the atmosphere into ice & snow', &
                units='kg m-2 s-1', conversion=US%RZ_T_to_kg_m2s)
 
   if (CS%do_ice_restore) then
